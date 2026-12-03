@@ -139,8 +139,9 @@ def choose(
     outage doesn't break runs once the catalogue is cached. `exclude` holds the
     ids already used this run, so several displays each get a different painting.
     `width`/`height` are the target display's pixel size: a candidate whose
-    native image would be upscaled onto it (`wikidata.fits`) is skipped, same as
-    one whose image has vanished — both just cost a retry.
+    native image would be upscaled onto it (`wikidata.fits`) is skipped, as is a
+    miniature (`wikidata.is_miniature`), same as one whose image has vanished —
+    each just costs a retry.
     """
     candidates = [i for i in ids if i not in exclude]
 
@@ -148,7 +149,7 @@ def choose(
         qid = rng.choice(candidates)
         result = _get_entity(config, f"Q{qid}", "claims|labels")
         painting = wikidata.parse_entity(result, qid, config.language)
-        if not painting:
+        if not painting or wikidata.is_miniature(result, f"Q{qid}"):
             continue
         size = _image_size(config, painting["image"])
         if size is None or not wikidata.fits(*size, width, height):

@@ -58,6 +58,23 @@ COARSE = {MILLENNIUM: 1000, CENTURY: 100, DECADE: 10}
 CIRCA_QUALIFIER = "P1480"
 CIRCA = "Q5727902"
 
+# Portrait miniatures are tagged plain `painting`, but museums photograph them as
+# objects — locket frame, hanging ring and all — so the scan is a trinket on a
+# grey backdrop rather than a picture. Below 15 cm on its longest side the pool is
+# overwhelmingly miniatures; above it, ordinary cabinet paintings on copper or
+# panel. Ivory and enamel are miniature supports, and catch the ones recorded
+# without dimensions.
+MINIATURE_SIDE_CM = 15
+MINIATURE_MATERIALS = {"Q82001", "Q213371", "Q79496108"}  # ivory, vitreous enamel, enamel
+HEIGHT, WIDTH, MATERIAL = "P2048", "P2049", "P186"
+CM_PER_UNIT = {
+    "Q174728": 1,  # centimetre
+    "Q174789": 0.1,  # millimetre
+    "Q11573": 100,  # metre
+    "Q218593": 2.54,  # inch
+    "Q3710": 30.48,  # foot
+}
+
 # Config knob -> the Wikidata property it filters on. Values within one knob are
 # OR'd; separate knobs are AND'd (Impressionist landscapes = movements ∩ genres).
 FILTER_PROPERTIES = {
@@ -220,6 +237,29 @@ def is_painting(result: dict[str, Any], entity_id: str) -> bool:
         (statement["mainsnak"].get("datavalue") or {}).get("value", {}).get("id") == PAINTING_QID
         for statement in claims
     )
+
+
+def is_miniature(result: dict[str, Any], entity_id: str) -> bool:
+    """Whether a painting is a miniature — too small, or made of ivory or enamel.
+
+    A side in a unit outside `CM_PER_UNIT` (a unitless "1", say) is left out
+    rather than guessed at; a painting with no usable side isn't judged by size.
+    """
+    claims = result["entities"][entity_id]["claims"]
+    values = [
+        statement["mainsnak"]["datavalue"]["value"]
+        for prop in (HEIGHT, WIDTH, MATERIAL)
+        for statement in claims.get(prop, [])
+        if "datavalue" in statement["mainsnak"]
+    ]
+    if any(value.get("id") in MINIATURE_MATERIALS for value in values):
+        return True
+    sides = [
+        abs(float(value["amount"])) * CM_PER_UNIT[unit]
+        for value in values
+        if "amount" in value and (unit := value["unit"].rsplit("/", 1)[-1]) in CM_PER_UNIT
+    ]
+    return bool(sides) and max(sides) < MINIATURE_SIDE_CM
 
 
 def _split_params(body: str) -> list[str]:

@@ -361,6 +361,49 @@ class IsPainting(unittest.TestCase):
         self.assertFalse(wikidata.is_painting(self._result({"P31": [{"mainsnak": {}}]}), "Q42"))
 
 
+def side(amount, unit="Q174728"):
+    value = {"amount": amount, "unit": f"http://www.wikidata.org/entity/{unit}"}
+    return {"mainsnak": {"datavalue": {"value": value}}}
+
+
+def material(qid):
+    return {"mainsnak": {"datavalue": {"value": {"id": qid}}}}
+
+
+class IsMiniature(unittest.TestCase):
+    def _is_miniature(self, claims):
+        return wikidata.is_miniature({"entities": {"Q42": {"claims": claims}}}, "Q42")
+
+    def test_a_locket_sized_painting_is_a_miniature(self):
+        self.assertTrue(self._is_miniature({"P2048": [side("+2.5")], "P2049": [side("+2.2")]}))
+
+    def test_a_cabinet_painting_is_not(self):
+        self.assertFalse(self._is_miniature({"P2048": [side("+18")], "P2049": [side("+12")]}))
+
+    def test_the_longest_side_decides(self):
+        # a predella panel: short but long — a full picture, not a keepsake
+        self.assertFalse(self._is_miniature({"P2048": [side("+9")], "P2049": [side("+60")]}))
+
+    def test_converts_units(self):
+        self.assertTrue(self._is_miniature({"P2048": [side("+95", "Q174789")]}))  # 95 mm
+        self.assertFalse(self._is_miniature({"P2048": [side("+7", "Q218593")]}))  # 7 in
+
+    def test_ignores_a_side_in_an_unknown_unit(self):
+        self.assertFalse(self._is_miniature({"P2048": [side("+3", "1")]}))
+        self.assertTrue(self._is_miniature({"P2048": [side("+3", "1"), side("+4")]}))
+
+    def test_ivory_or_enamel_is_a_miniature_whatever_its_size(self):
+        self.assertTrue(self._is_miniature({"P186": [material("Q82001")]}))
+        self.assertTrue(self._is_miniature({"P186": [material("Q753"), material("Q79496108")]}))
+
+    def test_an_oil_on_copper_painting_is_not(self):
+        self.assertFalse(self._is_miniature({"P186": [material("Q296955"), material("Q753")]}))
+
+    def test_no_dimensions_or_materials_is_not(self):
+        self.assertFalse(self._is_miniature({}))
+        self.assertFalse(self._is_miniature({"P2048": [{"mainsnak": {}}]}))
+
+
 class ArtworkTemplate(unittest.TestCase):
     """The Commons wikitext fallback, for files whose artwork has no Wikidata item.
 

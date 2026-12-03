@@ -121,10 +121,20 @@ it can be tested without network or `swaymsg`.
   aspect-preserving `-resize` enlarging — and blurring — it (`fits`: its scale
   factor is `min` of the two side ratios, so it only exceeds 1, upscaling, when
   the image is smaller than the display on *both* sides — matching or exceeding
-  it on just one is enough); pull the Wikipedia article
+  it on just one is enough); tell a portrait miniature from a picture
+  (`is_miniature`: longest recorded side under `MINIATURE_SIDE_CM`, or an
+  ivory/enamel support); pull the Wikipedia article
   URL from a `sitelinks/urls` response (`parse_sitelink`) and build the
   always-present Wikidata page URL (`entity_url`, the article fallback). Prefer
   adding source logic here.
+  **Miniatures are skipped at pick time, not in the catalogue query.** Expressing
+  "longest side under 15 cm" in SPARQL means walking every painting's
+  normalised-quantity statements, and the all-paintings query — already close to
+  WDQS's 60 s limit — times out with it. `choose()` has the entity's claims in
+  hand anyway, so there the check costs nothing but a retry. It's a `choose()`
+  filter and not part of `parse_entity()` on purpose: `resolve_link()` shares
+  `parse_entity()`, and a miniature you paste into the gallery yourself is one
+  you chose.
   **Dates carry a precision, and it matters:** Wikidata stores a coarse date as a
   *year* plus a precision code — the 13th century is `+1300` with precision 7 — so
   reading the year alone invents an exactness the record never claimed (a work
@@ -386,7 +396,8 @@ retries and self-heals once WDQS recovers.
 display,
 pick a random QID and fetch its image filename + title/date via the Action API
 (`wbgetentities`), then a second `wbgetentities` for the creator's name (retry up
-to `ATTEMPTS`, same as a QID that has since lost its image, to skip one whose
+to `ATTEMPTS`, same as a QID that has since lost its image, to skip a portrait
+miniature — `wikidata.is_miniature()` — and one whose
 native resolution — a Commons `imageinfo` call — is smaller than the display on
 *both* sides: `commands.compose_command`'s aspect-preserving `-resize` would
 enlarge, and blur, it; `wikidata.fits()` is the check), build and

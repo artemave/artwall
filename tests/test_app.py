@@ -66,6 +66,7 @@ def wikidata_router(
     described_files=(),
     described_type="painting",
     low_res=(),
+    miniatures=(),
 ):
     """Serve a tiny Wikidata/Commons: WDQS catalogue CSV, Action-API entities, images.
 
@@ -87,12 +88,14 @@ def wikidata_router(
 
     Every image reports `DEFAULT_IMAGE_SIZE` from `imageinfo` — comfortably bigger
     than any test display — except `low_res` QIDs, which report `LOW_RES_IMAGE_SIZE`
-    (smaller on both sides), so `choose()` skips and re-picks past them.
+    (smaller on both sides), so `choose()` skips and re-picks past them — as it
+    does past `miniatures`, which are recorded as a few centimetres across.
     """
     missing, anonymous, no_article = set(missing), set(anonymous), set(no_article)
     unknown_files, unlinked_files = set(unknown_files), set(unlinked_files)
     not_paintings, depicts_only = set(not_paintings), set(depicts_only)
     described_files, low_res = set(described_files), set(low_res)
+    miniatures = set(miniatures)
 
     def entity(num):
         instance = "Q5" if num in not_paintings else wikidata.PAINTING_QID
@@ -105,6 +108,10 @@ def wikidata_router(
             when = {"time": "+1700-00-00T00:00:00Z", "precision": 9}
             claims["P170"] = [{"mainsnak": {"datavalue": {"value": {"id": "Q999"}}}}]
             claims["P571"] = [{"mainsnak": {"datavalue": {"value": when}}}]
+        if num in miniatures:
+            cm = "http://www.wikidata.org/entity/Q174728"
+            height = {"amount": "+2.5", "unit": cm}
+            claims["P2048"] = [{"mainsnak": {"datavalue": {"value": height}}}]
         ent = {"claims": claims, "labels": {"en": {"value": f"Painting {num}"}}}
         if num not in no_article:
             ent["sitelinks"] = {"enwiki": {"url": f"https://en.wikipedia.org/wiki/Painting_{num}"}}
@@ -297,6 +304,22 @@ class RunTests(unittest.TestCase):
             )
 
         self.assertEqual(shown, [101])  # the too-small 102 was skipped
+
+    def test_retries_past_a_miniature(self):
+        # 102 is a locket-sized portrait, photographed frame and all; only 101 is
+        # usable. rng.Random(0) draws 102 first (twice), so this only passes if
+        # the skip actually retries.
+        router = wikidata_router([101, 102], miniatures={102})
+        with serve(router) as s:
+            router.base = s.base_url
+            shown = app.run(
+                config=config_for(s, self.cache_dir),
+                rng=random.Random(0),
+                runner=Recorder(),
+                desktop=fake_desktop("DP-1"),
+            )
+
+        self.assertEqual(shown, [101])
 
     def test_retries_past_a_painting_whose_file_vanished_from_commons(self):
         # 102's Wikidata claim still names a file, but Commons itself no longer
