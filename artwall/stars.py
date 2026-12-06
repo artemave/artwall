@@ -41,6 +41,7 @@ import html
 import http.server
 import re
 import shutil
+import string
 import subprocess
 import threading
 import urllib.parse
@@ -814,9 +815,146 @@ def render_public(stars: list[Star], owner: str = "") -> str:
         f'rel="noopener noreferrer">Wikidata</a> and <a href="{WIKIMEDIA_COMMONS_URL}" '
         f'target="_blank" rel="noopener noreferrer">Wikimedia Commons</a>.</p></footer>'
     )
-    return PAGE.format(
-        **_SCHEME, title=_public_title(owner), heading=_title(stars, owner), css=CSS, body=body
+    heading = _title(stars, owner)
+    if stars:
+        heading += '<span class="spacer"></span><a href="frame.html">▶ Slideshow</a>'
+    return PAGE.format(**_SCHEME, title=_public_title(owner), heading=heading, css=CSS, body=body)
+
+
+FRAME_MINUTES = 5
+# Seconds to wait before trying again when the network drops: the painting
+# already on screen stays up meanwhile.
+FRAME_RETRY_SECONDS = 60
+
+# ES5 on purpose: the devices that end up as photo frames are old tablets and
+# phones, whose browsers predate arrow functions and `fetch`.
+FRAME = string.Template("""<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#000">
+<title>$title</title>
+<style>
+html, body { margin: 0; height: 100%; background: #000; cursor: none; }
+img {
+  position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+  object-fit: contain; background: #000; opacity: 0; transition: opacity 2s;
+}
+img.shown { opacity: 1; }
+#caption {
+  position: fixed; right: 1.5rem; bottom: 1rem; left: 1.5rem; margin: 0;
+  color: rgba(255, 255, 255, .6); font: 14px/1.4 system-ui, sans-serif;
+  text-align: right; text-shadow: 0 0 6px #000; z-index: 1;
+}
+.bare #caption { display: none; }
+</style>
+<p id="caption"></p>
+<script>
+(function () {
+  var query = location.search;
+  var minutes = parseFloat((/[?&]minutes=([0-9.]+)/.exec(query) || [])[1]) || $minutes;
+  var retry = $retry * 1000;
+  if (/[?&]caption=off(&|$$)/.test(query)) document.documentElement.className = "bare";
+  var caption = document.getElementById("caption");
+  var paintings = [];
+  var queue = [];
+  var current = null;
+
+  function shuffled() {
+    var list = paintings.slice();
+    for (var i = list.length - 1; i > 0; i--) {
+      var j = Math.floor(Math.random() * (i + 1));
+      var swap = list[i]; list[i] = list[j]; list[j] = swap;
+    }
+    if (list.length > 1 && current && list[0].src === current.src) list.push(list.shift());
+    return list;
+  }
+
+  // Re-read once per pass through the collection, so paintings starred since
+  // the frame was switched on join the next pass.
+  function reload(then) {
+    var request = new XMLHttpRequest();
+    request.open("GET", "frame.json?" + new Date().getTime());
+    request.onload = function () {
+      if (request.status === 200) paintings = JSON.parse(request.responseText);
+      then();
+    };
+    request.onerror = then;
+    request.send();
+  }
+
+  function advance() {
+    if (queue.length) return show(queue.shift());
+    reload(function () {
+      queue = shuffled();
+      if (queue.length) return show(queue.shift());
+      if (!current) caption.textContent = "No paintings here yet.";
+      setTimeout(advance, retry);
+    });
+  }
+
+  function show(painting) {
+    var incoming = new Image();
+    incoming.alt = painting.caption;
+    incoming.onload = function () {
+      var outgoing = document.getElementsByTagName("img")[0];
+      document.body.appendChild(incoming);
+      incoming.offsetWidth;  // commit opacity 0 first, or the fade-in is skipped
+      incoming.className = "shown";
+      if (outgoing) setTimeout(function () { document.body.removeChild(outgoing); }, 2500);
+      caption.textContent = painting.caption;
+      current = painting;
+      setTimeout(advance, minutes * 60000);
+    };
+    incoming.onerror = function () { setTimeout(advance, retry); };
+    incoming.src = painting.src;
+  }
+
+  function stayAwake() {
+    if (navigator.wakeLock) navigator.wakeLock.request("screen");
+  }
+
+  document.addEventListener("click", function () {
+    var root = document.documentElement;
+    var fullscreen = root.requestFullscreen || root.webkitRequestFullscreen;
+    if (fullscreen) fullscreen.call(root);
+    stayAwake();
+  });
+  document.addEventListener("visibilitychange", function () {
+    if (!document.hidden) stayAwake();
+  });
+  stayAwake();
+  advance();
+})();
+</script>
+</html>
+""")
+
+
+def render_frame(owner: str = "") -> str:
+    """The published site's photo-frame page: one painting at a time, whole, on
+    black, read from `frame_data()`'s list.
+
+    The list is a separate file rather than baked into the page so the frame
+    never has to reload itself to see new stars — a reload that hits a dropped
+    connection leaves a frame on a browser error page until someone walks up to
+    it. A failed fetch just keeps the old list.
+    """
+    return FRAME.substitute(
+        title=html.escape(_public_title(owner)), minutes=FRAME_MINUTES, retry=FRAME_RETRY_SECONDS
     )
+
+
+def frame_data(stars: list[Star]) -> list[dict[str, str]]:
+    """The full-size archive, not the thumbnails: a frame shows one painting
+    across the whole screen, which is what the archive's width is for."""
+    return [
+        {"src": f"{STARS_IMAGE_DIR}/{s['key']}.jpg", "caption": selection.caption(s)}
+        for s in stars
+    ]
 
 
 def write_page(config: Config) -> Path:
@@ -863,12 +1001,13 @@ def publish(
     """Build the publishable static site under `config.public_dir` and return it.
 
     A self-contained directory — `index.html`, the web-sized `thumbs/` the page
-    loads, and the full-size `images/` it links to — with nothing in it but the
-    paintings and the page. That separation is the point: `data_dir` also holds
+    loads, the full-size `images/` it links to, and the photo-frame slideshow
+    (`frame.html` + `frame.json`) — with nothing in it but the paintings and the
+    pages. That separation is the point: `data_dir` also holds
     `stars.json` and `.trash/`, so uploading *it* would publish the record of
     every painting you ever removed. Upload this instead; there is no server side
-    to it, no JavaScript, and every link inside is relative, so it works from a
-    bare static host or a subdirectory of one.
+    to it, no JavaScript outside the slideshow, and every link inside is
+    relative, so it works from a bare static host or a subdirectory of one.
 
     Incremental (`_stale`) and self-cleaning (`_prune`), so the daemon can call it
     after every change to the collection and pay only for what actually moved.
@@ -900,6 +1039,8 @@ def publish(
         _prune(config.public_thumb_dir, keys)
 
         config.public_page.write_text(render_public(stars, owner=config.owner))
+        config.public_frame.write_text(render_frame(config.owner))
+        cache.save_json(config.public_frame_data, frame_data(stars))
     return config.public_dir
 
 

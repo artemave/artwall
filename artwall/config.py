@@ -210,6 +210,14 @@ class Config:
         return self.public_dir / "index.html"
 
     @property
+    def public_frame(self) -> Path:
+        return self.public_dir / "frame.html"
+
+    @property
+    def public_frame_data(self) -> Path:
+        return self.public_dir / "frame.json"
+
+    @property
     def public_image_dir(self) -> Path:
         """Full-size paintings inside the published site — same relative layout as
         `star_image()`, so the page's `<a href>` reads identically either side."""

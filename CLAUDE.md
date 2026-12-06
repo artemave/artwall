@@ -247,7 +247,7 @@ it can be tested without network or `swaymsg`.
   open internet** (maintained by the daemon's `--publish-stars`, on by default).
   What makes it public isn't the missing buttons
   (`stars.html` has none either), it's *where* and *what*: a self-contained
-  `public/` holding only `index.html` + `thumbs/` + `images/`, so what you upload
+  `public/` holding only the pages + `thumbs/` + `images/`, so what you upload
   can't include `stars.json` or `.trash/`; and a grid that loads web-sized copies
   (`commands.thumbnail_command`, `{size}x{size}>` so it only ever *shrinks*) while
   each tile links to the full archive — a page of 2560px scans is tens of megabytes,
@@ -257,6 +257,15 @@ it can be tested without network or `swaymsg`.
   `_prune()` deletes exports whose painting is no longer starred, because a file
   left behind goes on being served at its own URL. `index.html`, not `stars.html`,
   so a static host answers the bare directory URL.
+  **`render_frame()` + `frame_data()` are the photo frame**, also written by
+  `publish()`: `frame.html`, a full-screen slideshow, and `frame.json`, the
+  list it shows (full-size `images/`, not `thumbs/` — a frame fills a screen).
+  It is the one page with JavaScript, and that JavaScript is ES5, because the
+  devices that become photo frames are old tablets. The list is a separate file
+  so the page never reloads itself: it re-fetches `frame.json` once per pass
+  through the collection, and a failed fetch or image keeps what's on screen and
+  retries — a reload that met a dropped connection would leave a frame stuck on
+  a browser error page. `render_public()` links to it as ▶ Slideshow.
   **The shared `CSS` is mobile-first-ish and the hover rules are gated behind
   `@media (hover: hover)`**: a tap leaves `:hover` stuck on whatever was tapped, so
   an ungated hover effect (the trash button's or share link's background/opacity

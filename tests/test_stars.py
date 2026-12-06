@@ -565,6 +565,41 @@ class RenderPublic(unittest.TestCase):
             self.assertIn(rule, gated)
 
 
+class RenderFrame(unittest.TestCase):
+    """The published photo-frame slideshow."""
+
+    def test_each_painting_is_shown_full_size_with_its_caption(self):
+        # a frame fills a whole screen, which the 1200px thumbnails would blur
+        self.assertEqual(
+            stars.frame_data([star_of(101)]),
+            [{"src": "images/Q101.jpg", "caption": "Rembrandt — Painting 101 1642"}],
+        )
+
+    def test_the_list_is_fetched_by_relative_path_so_the_site_uploads_anywhere(self):
+        page = stars.render_frame()
+        self.assertIn('"frame.json?"', page)
+        self.assertNotIn('"/', page)
+
+    def test_the_interval_defaults_to_five_minutes(self):
+        self.assertIn(") || 5;", stars.render_frame())
+
+    def test_it_is_named_like_the_published_gallery(self):
+        self.assertIn("<title>artwall - stars</title>", stars.render_frame())
+        self.assertIn(
+            "<title>Alex starred paintings - artwall</title>", stars.render_frame(owner="Alex")
+        )
+
+    def test_the_published_gallery_links_to_it(self):
+        self.assertIn('<a href="frame.html">▶ Slideshow</a>', stars.render_public([star_of(101)]))
+
+    def test_an_empty_gallery_has_no_slideshow_to_link_to(self):
+        self.assertNotIn("frame.html", stars.render_public([]))
+
+    def test_only_the_published_gallery_links_to_it(self):
+        # the local gallery is never uploaded, so frame.html doesn't sit beside it
+        self.assertNotIn("frame.html", stars.render_page([star_of(101)]))
+
+
 class Publish(unittest.TestCase):
     """`--publish`: the self-contained directory you upload."""
 
@@ -616,7 +651,10 @@ class Publish(unittest.TestCase):
 
         out = stars.publish(self.cfg, self.runner)
 
-        self.assertEqual(sorted(p.name for p in out.iterdir()), ["images", "index.html", "thumbs"])
+        self.assertEqual(
+            sorted(p.name for p in out.iterdir()),
+            ["frame.html", "frame.json", "images", "index.html", "thumbs"],
+        )
         self.assertEqual([p.name for p in (out / "images").iterdir()], ["Q101.jpg"])
 
     def test_republishing_does_not_rebuild_what_is_already_current(self):
@@ -659,6 +697,33 @@ class Publish(unittest.TestCase):
         out = stars.publish(self.cfg, self.runner)
         self.assertIn("No paintings here yet", (out / "index.html").read_text())
         self.assertEqual(self.runner.calls, [])
+
+    def test_it_builds_the_photo_frame_and_the_list_it_reads(self):
+        self.archive("Q101", "Q102")
+
+        out = stars.publish(self.cfg, self.runner)
+
+        self.assertIn('"frame.json?"', (out / "frame.html").read_text())
+        self.assertEqual(
+            [p["src"] for p in json.loads((out / "frame.json").read_text())],
+            ["images/Q101.jpg", "images/Q102.jpg"],
+        )
+
+    def test_unstarring_takes_the_painting_off_the_frame(self):
+        self.archive("Q101", "Q102")
+        stars.publish(self.cfg, self.runner)
+        stars.save(self.cfg, [s for s in stars.load(self.cfg) if s["key"] == "Q101"])
+
+        out = stars.publish(self.cfg, self.runner)
+
+        self.assertEqual(
+            [p["src"] for p in json.loads((out / "frame.json").read_text())],
+            ["images/Q101.jpg"],
+        )
+
+    def test_an_empty_gallery_gives_the_frame_an_empty_list(self):
+        out = stars.publish(self.cfg, self.runner)
+        self.assertEqual(json.loads((out / "frame.json").read_text()), [])
 
 
 class GitSync(unittest.TestCase):

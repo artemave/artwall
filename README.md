@@ -62,6 +62,13 @@ To start it now (or reload later), open KRunner (Alt+Space) and run `/path/to/ar
   [artwall-gallery-template](https://github.com/artemave/artwall-gallery-template)
   sets that up to deploy to GitHub Pages. **⇪ Sync** needs `git config --global
   user.email`/`user.name` set — without them the commit, and so the push, fails.
+- **Photo frame** — the published copy includes `frame.html`, a full-screen
+  slideshow: one painting at a time, whole, on black, changing every 5 minutes
+  and picking up new stars as you sync them. Open it in the browser of an old
+  tablet or phone on a stand (or a Raspberry Pi, or a smart TV) and tap the
+  screen to go full screen and keep it awake. On an iPad, *Add to Home Screen*
+  first so it opens without Safari's toolbars. Add `?minutes=10` to the address
+  to change the pace, `?caption=off` to hide the caption.
 
 Opt out of the gallery server or the published copy with `--no-serve-stars` /
 `--no-publish-stars`.
