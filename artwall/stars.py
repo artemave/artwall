@@ -845,8 +845,8 @@ img {
 }
 img.shown { opacity: 1; }
 #caption {
-  position: fixed; right: 1.5rem; bottom: 1rem; left: 1.5rem; margin: 0;
-  color: rgba(255, 255, 255, .6); font: 14px/1.4 system-ui, sans-serif;
+  position: fixed; right: 3vmin; bottom: 2vmin; left: 3vmin; margin: 0;
+  color: rgba(255, 255, 255, .6); font: calc(10px + 1.5vmin)/1.4 system-ui, sans-serif;
   text-align: right; text-shadow: 0 0 6px #000; z-index: 1;
 }
 .bare #caption { display: none; }
